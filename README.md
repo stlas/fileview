@@ -10,6 +10,7 @@ FileView turns any Linux server into a web-based file browser. Point it at your 
 
 - **Read Markdown** as nicely formatted pages, with tables, code blocks, and a table of contents
 - **View source code** with syntax highlighting for 30+ languages (Python, JavaScript, Rust, Go, and more)
+- **Show HTML files as pages** -- rendered without scripts, in a sandbox, with a button to switch to the source
 - **Preview images** with EXIF metadata (camera model, dimensions, date taken)
 - **Browse directories** with favorites, filtering, and sortable columns
 - **Dual-panel mode** for comparing or copying between two directories -- like a file manager
@@ -123,10 +124,15 @@ pip install flask flask-cors markdown pygments
 
 Optional: [Pillow](https://pillow.readthedocs.io/) for image dimensions and EXIF data.
 
+The `vendor/` folder (DOMPurify 3.2.4, Apache 2.0 / MPL 2.0, license in the file header) must stay next to `fileview.py`.
+
 ### Supported file types
 
 **Rendered as formatted HTML:**
 `.md` (Markdown with GitHub-style rendering)
+
+**Shown as a page (HTML view):**
+`.html` `.htm` -- rendered without running scripts and without loading anything from the outside; the **Source** button switches to the highlighted source. Files over 3 MB are shown as source.
 
 **Syntax highlighted:**
 `.py` `.js` `.ts` `.tsx` `.jsx` `.sh` `.bash` `.json` `.yaml` `.yml` `.html` `.css` `.xml` `.sql` `.rs` `.go` `.java` `.c` `.cpp` `.h` `.rb` `.php` `.pl` `.lua` `.r` `.toml` `.ini` `.conf` `.env` `.diff` `.patch` `.bat` `.ps1` `.csv` `.log` `.txt` `.cfg` `.vim`
@@ -141,6 +147,7 @@ Files without an extension (e.g. `Makefile`, `LICENSE`, `Dockerfile`) are displa
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/` | Serve the frontend |
+| GET | `/vendor/purify-3.2.4.min.js` | DOMPurify, served locally (checksum is verified on every request) |
 | GET | `/api/config` | Public configuration subset |
 | GET | `/api/view?file=PATH` | Render a file (Markdown or syntax-highlighted) |
 | GET | `/api/raw?file=PATH` | Raw file content as plain text |
@@ -159,7 +166,8 @@ FileView enforces a path whitelist (`allowed_paths`). Every request is validated
 
 - Files outside `allowed_paths` return HTTP 403
 - Symlinks are resolved before path checks -- no symlink escape
-- Markdown HTML is sanitized (script, iframe, object, embed, event handlers stripped)
+- Markdown HTML is sanitized with [DOMPurify](https://github.com/cure53/DOMPurify) 3.2.4, shipped in `vendor/` (no CDN) and checked against a fixed SHA-256 on every request. If the library is missing or does not match, FileView shows an error and renders nothing (fail-closed), never unsanitized HTML
+- The HTML view has three independent locks: the whole document goes through DOMPurify, it is shown in an `iframe` with `sandbox=""` (no scripts, no forms, no access to FileView), and a Content-Security-Policy inside the page allows nothing to be loaded. Links to the outside are switched off; only `#anchors` and embedded images (`data:`) are kept
 - File operations validate both source and destination
 - Directory traversal (`../`) is normalized and checked
 - CORS origins are configurable (defaults to LAN)

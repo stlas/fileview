@@ -13,8 +13,12 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js" async></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js" defer onload="highlightCode()"></script>
+    <!-- DOMPurify 3.2.4: lokal ausgeliefert (fileview.py, Route /vendor/purify-3.2.4.min.js), NICHT mehr vom CDN, und OHNE async, damit die Bibliothek vor dem
+         Hauptskript da ist. Fehlt sie, zeigt loadFile eine Fehlermeldung statt unbereinigtem HTML (fail-closed). -->
+    <script src="/vendor/purify-3.2.4.min.js"></script>
+    <!-- highlight.js 11.9.0 vom CDN, aber nur mit Integritaetspruefung (SRI, sha512 = die von cdnjs veroeffentlichte Summe, 01.11.2026 gegengemessen):
+         Stimmt der Inhalt nicht, laedt der Browser das Skript NICHT; highlightCode() faengt ein fehlendes hljs ab (dann nur keine Farben). -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js" integrity="sha512-D9gUyxqja7hBtkWpPWGt9wfbfaMGVt9gnyCvYa+jojwwPHLCzUm5i8rpk7vD7wNee9bA35eYIjobYPaQuKS1MQ==" crossorigin="anonymous" referrerpolicy="no-referrer" defer onload="highlightCode()"></script>
     <style>
         :root {
             --bg-primary: #0d1117;
@@ -396,6 +400,7 @@
         .loading { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4rem; color: var(--text-secondary); }
         .spinner { width: 40px; height: 40px; border: 3px solid var(--bg-tertiary); border-top-color: var(--accent-blue); border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 1rem; }
         @keyframes spin { to { transform: rotate(360deg); } }
+        .html-ansicht { display: block; width: 100%; height: calc(100vh - 185px); min-height: 420px; border: 1px solid var(--border-color); border-radius: 8px; background: #fff; }
         .error-box { background: rgba(248, 81, 73, 0.1); border: 1px solid var(--accent-red); border-radius: 8px; padding: 1.5rem; color: var(--accent-red); }
         .error-box h3 { margin-bottom: 0.5rem; }
 
@@ -984,6 +989,8 @@
                     aria-expanded="false" aria-controls="headerActions" title="More">⋯</button>
             <div class="header-actions" id="headerActions">
                 <a class="btn" id="rawBtn" href="#" target="_blank" style="display: none;">Raw</a>
+                <button class="btn" id="htmlBtn" type="button" onclick="toggleHtmlAnsicht()" style="display: none;"
+                        title="Show the HTML file as a page or as source" aria-pressed="true">🌐 Page</button>
                 <button class="btn" id="copyLinkBtn" type="button" onclick="copyCurrentLink()"
                         title="Copy a FileView link to what is open">🔗 Link</button>
                 <button class="btn" id="readBtn" type="button" onclick="toggleReadPanel()"
@@ -1527,6 +1534,101 @@
             return IMAGE_EXTS.includes(ext);
         }
 
+
+        // Markdown-HTML fuer die Anzeige wird mit DOMPurify bereinigt.
+        // FAIL-CLOSED: Ist DOMPurify nicht da oder in diesem Browser nicht unterstuetzt (dann gibt sanitize den Text UNVERAENDERT zurueck),
+        // liefert markdownAnzeige null und loadFile zeigt eine Fehlermeldung. Unbereinigtes HTML wird nie angezeigt.
+        function sanitizerBereit() {
+            return typeof DOMPurify !== 'undefined' && DOMPurify.isSupported === true;
+        }
+        function markdownAnzeige(html) {
+            if (!sanitizerBereit()) return null;
+            return DOMPurify.sanitize(html);
+        }
+
+        // HTML-ANSICHT: .html/.htm gerendert statt als Quelltext. Reines Frontend, nutzt die vorhandene Route /api/raw.
+        // Drei Sperren, jede fuer sich gegen Aktives gedacht: (1) DOMPurify auf das ganze Dokument, (2) iframe sandbox="" (keine Skripte, keine
+        // Formulare, kein Zugriff auf FileView, keine Navigation), (3) CSP im Dokument (nichts von aussen laden). Skripte der Datei laufen NIE.
+        // Fail-closed: Ist DOMPurify nicht da, wird nicht gerendert (es bleibt beim Quelltext wie bisher). Standard ist gerendert, ein Knopf schaltet um.
+        let htmlAnsichtAn = true;
+        const HTML_ANSICHT_MAX = 3 * 1024 * 1024;
+        const HTML_ANSICHT_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri about:; form-action 'none'";
+        function isHtmlFile(p) { return /\.html?$/i.test(p || ''); }
+        // Links: sandbox="" sperrt das Verlassen des Fensters NICHT fuer den Rahmen selbst (per Klick gemessen: ein Klick auf einen
+        // Link schickt die Anfrage ab). Deshalb sind in Adress-Attributen nur Anker (#...) und eingebettete Bilder erlaubt. NICHT ueber
+        // ALLOWED_URI_REGEXP: das gilt in DOMPurify fuer jedes Attribut ausserhalb der Sicherheitsliste und loescht x, y, width, height, viewBox
+        // (gemessen an der Terminplan-Skizze, 04.12. 23:4x). Der Hook fasst nur Adress-Attribute an und gilt nur waehrend dieses einen Aufrufs.
+        const HTML_ADRESS_ATTR = ['href', 'xlink:href', 'src', 'srcset', 'action', 'formaction', 'poster', 'background', 'data', 'cite', 'longdesc',
+            'usemap', 'manifest', 'ping', 'codebase', 'lowsrc', 'dynsrc'];
+        const HTML_ADRESS_OK = /^(?:#|data:image\/(?:png|jpeg|gif|webp);base64,)/i;
+        function htmlAdressHook(node, d) {
+            const n = String(d.attrName || '').toLowerCase();
+            if (HTML_ADRESS_ATTR.indexOf(n) < 0) return;
+            const w = String(d.attrValue || '').replace(/[\x00-\x20\x7f-\x9f\s]/g, '');
+            if (!HTML_ADRESS_OK.test(w)) { d.keepAttr = false; }
+        }
+        function htmlAnsichtDokument(text) {
+            if (!sanitizerBereit()) return null;
+            let sauber;
+            DOMPurify.addHook('uponSanitizeAttribute', htmlAdressHook);
+            try {
+                sauber = DOMPurify.sanitize(text, {
+                    WHOLE_DOCUMENT: true,
+                    FORBID_TAGS: ['form', 'iframe', 'frame', 'frameset', 'object', 'embed', 'link', 'meta', 'base'],
+                    FORBID_ATTR: ['srcset', 'ping']
+                });
+            } finally {
+                // In DOMPurify 3.2.4 entfernt removeHook(name) den ZULETZT angefuegten Hook dieses Namens; das ist hier unser eigener, solange sonst
+                // niemand einen 'uponSanitizeAttribute'-Hook hinzufuegt. Kommt je ein zweiter dazu, die Entfernung neu pruefen.
+                DOMPurify.removeHook('uponSanitizeAttribute', htmlAdressHook);
+            }
+            // <base href="about:srcdoc">: ohne sie loest der Browser "#anker" gegen die Adresse von FileView auf und laedt FileView im Rahmen (gemessen 04.12.).
+            // Das einzige base im Dokument ist dieses (fremde base-Elemente werden oben entfernt, die CSP erlaubt nur about:).
+            // Die Kopfzeilen stehen VOR dem bereinigten Text, ohne nach einer Stelle im Text zu suchen: Der Parser legt html und head selbst an,
+            // meta und base landen im Kopf, ein spaeteres <html><head> aus dem Text wird damit zusammengefuehrt. So kann kein ">" in einem Attribut
+            // die Einfuegestelle verschieben (die CSP gilt dann nicht mehr), und die CSP steht vor jedem Element des Dokuments.
+            const kopf = '<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + HTML_ANSICHT_CSP + '"><base href="about:srcdoc">';
+            return '<!DOCTYPE html>' + kopf + sauber;
+        }
+        function htmlBtnSetzen(istHtml, gerendert) {
+            const b = document.getElementById('htmlBtn');
+            if (!b) return;
+            b.style.display = istHtml ? 'flex' : 'none';
+            if (!istHtml) return;
+            b.textContent = gerendert ? '</> Source' : '🌐 Page';
+            b.setAttribute('aria-pressed', gerendert ? 'true' : 'false');
+        }
+        function toggleHtmlAnsicht() {
+            htmlAnsichtAn = !htmlAnsichtAn;
+            if (currentFile) loadFile(currentFile);
+        }
+        async function htmlAnsichtZeigen(filepath, data, fullPath, content) {
+            try {
+                const r = await fetch(`${API_BASE}/raw?file=${encodeURIComponent(filepath)}`);
+                if (!r.ok) return false;
+                const dok = htmlAnsichtDokument(await r.text());
+                if (dok === null) return false;
+                content.innerHTML = `
+                    <div class="file-meta">
+                        <span style="cursor:pointer;user-select:all" title="Click to copy the path" data-copy="${escapeAttr(fullPath)}" onclick="copyWithFeedback(this.dataset.copy, 'Path')">📁 ${escapeHtml(fullPath)}</span>
+                        <span>📏 ${(data.raw_length / 1024).toFixed(1)} KB</span>
+                        <span title="Scripts in the file are not run, nothing is loaded from the outside, links to the outside are switched off">🔒 rendered without scripts, links off</span>
+                    </div>
+                    <div id="htmlAnsichtBox"></div>
+                `;
+                const rahmen = document.createElement('iframe');
+                rahmen.setAttribute('sandbox', '');
+                rahmen.setAttribute('referrerpolicy', 'no-referrer');
+                rahmen.setAttribute('title', data.filename);
+                rahmen.className = 'html-ansicht';
+                rahmen.srcdoc = dok;
+                document.getElementById('htmlAnsichtBox').appendChild(rahmen);
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+
         async function loadFile(filepath) {
             const content = document.getElementById('content');
             const rawBtn = document.getElementById('rawBtn');
@@ -1550,15 +1652,25 @@
                 if (!resp.ok || data.error) throw new Error(data.error || 'Unknown error');
 
                 const fullPath = data.directory.endsWith('/') ? data.directory + data.filename : data.directory + '/' + data.filename;
+                const istHtml = isHtmlFile(filepath);
+                let gerendert = false;
+                if (istHtml && htmlAnsichtAn && data.raw_length <= HTML_ANSICHT_MAX) {
+                    gerendert = await htmlAnsichtZeigen(filepath, data, fullPath, content);
+                }
+                htmlBtnSetzen(istHtml, gerendert);
+                if (!gerendert) {
+                const anzeige = markdownAnzeige(data.html);
+                if (anzeige === null) throw new Error('The sanitizer (DOMPurify) is not loaded, so the document is not shown. Please reload the page; if it stays like this, the library is not being served (check /vendor/purify-3.2.4.min.js).');
                 content.innerHTML = `
                     <div class="file-meta">
                         <span style="cursor:pointer;user-select:all" title="Click to copy the path" data-copy="${escapeAttr(fullPath)}" onclick="copyWithFeedback(this.dataset.copy, 'Path')">📁 ${escapeHtml(fullPath)}</span>
                         <span>📏 ${(data.raw_length / 1024).toFixed(1)} KB</span>
                     </div>
-                    <div class="markdown-body">${typeof DOMPurify !== 'undefined' ? DOMPurify.sanitize(data.html) : data.html}</div>
+                    <div class="markdown-body">${anzeige}</div>
                 `;
 
                 highlightCode(content);
+                }
 
                 rawBtn.href = `${API_BASE}/raw?file=${encodeURIComponent(filepath)}`;
                 rawBtn.style.display = 'flex';
@@ -1571,12 +1683,14 @@
             } catch (error) {
                 showError(error.message, filepath);
                 rawBtn.style.display = 'none';
+                htmlBtnSetzen(false, false);
             }
         }
 
         async function loadImage(filepath) {
             const content = document.getElementById('content');
             const rawBtn = document.getElementById('rawBtn');
+            htmlBtnSetzen(false, false);
 
             content.innerHTML = `<div class="loading"><div class="spinner"></div><span>Loading image...</span></div>`;
 

@@ -4,9 +4,10 @@ FileView - A lightweight file viewer for your LAN
 Renders Markdown, syntax-highlights code, and browses directories.
 """
 
-from flask import Flask, jsonify, request, send_from_directory, send_file
+from flask import Flask, jsonify, request, send_from_directory, send_file, make_response
 from flask_cors import CORS
 import markdown
+import hashlib
 import json
 import os
 import re
@@ -274,6 +275,31 @@ def serve_index():
 def serve_icons(name):
     return send_from_directory(
         os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icons'), name)
+
+
+# DOMPurify lokal statt vom CDN: feste Version, feste Summe. Nur DIESER Name wird
+# ausgeliefert, und bei JEDER Auslieferung wird die Summe geprueft: stimmt sie nicht
+# (Datei ersetzt oder beschaedigt), antwortet der Dienst mit einem Fehler statt mit
+# einem anderen Skript. Die Seite zeigt dann ihre Fehlermeldung und rendert nichts
+# (fail-closed). Die Datei liegt unter vendor/ (Lizenz Apache 2.0 / MPL 2.0, im Kopf).
+PURIFY_NAME = 'purify-3.2.4.min.js'
+PURIFY_SHA256 = '8eb41b658831fab175fad9bcd00fcb2d84e0ed3a25a55053d4ecd4444b8b43a0'
+
+
+@app.route('/vendor/' + PURIFY_NAME)
+def serve_purify():
+    pfad = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vendor', PURIFY_NAME)
+    try:
+        with open(pfad, 'rb') as f:
+            daten = f.read()
+    except OSError:
+        return ('DOMPurify fehlt auf dem Server', 404)
+    if hashlib.sha256(daten).hexdigest() != PURIFY_SHA256:
+        return ('DOMPurify: Summe stimmt nicht, nicht ausgeliefert', 500)
+    antwort = make_response(daten)
+    antwort.headers['Content-Type'] = 'application/javascript; charset=utf-8'
+    antwort.headers['Cache-Control'] = 'no-cache'
+    return antwort
 
 # ── API: Config ──────────────────────────────────────────────────────────────
 
