@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.1.1 (2026-12-06)
+
+Housekeeping release, no change in behavior.
+
+### Changed
+- **Neutral examples.** Names of people and of internal systems were removed from code comments and from the credits line in the README. The two screenshots were retaken with example data (`/srv/files`, Documents, Projects) instead of real folder names.
+
 ## v1.1.0 (2026-12-05)
 
 Compared with the state of `main` from 2026-10-01.

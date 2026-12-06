@@ -139,17 +139,17 @@ ICON_MAP = {
 
 # ── Erweiterungen aus extensions.d/ ─────────────────────────────────────────
 #
-# WOZU (Stefan, ueber MICK am 2026-08-19):
+# WOZU (Anfrage eines Maintainers, 2026-08-19):
 #   Neue Dateitypen sollen per YAML ergaenzbar sein, ohne fileview.py
-#   anzufassen und ohne ein Update auszurollen. MICKs Anlass war der
-#   WezTerm-Linkifier: Er reicht Pfade an FileView weiter, und was hier nicht
+#   anzufassen und ohne ein Update auszurollen. Anlass war ein
+#   Terminal-Linkifier (WezTerm): Er reicht Pfade an FileView weiter, und was hier nicht
 #   in der Liste steht, laesst sich nicht anzeigen.
 #
 #   highlight.js im Frontend kann ohnehin 190+ Sprachen — es fehlt nur die
 #   Zuordnung Endung -> Sprache. Der Aufwand liegt also nicht im Koennen,
 #   sondern in einer Tabelle, die bisher nur ich pflegen konnte.
 #
-# FORM (wie von MICK skizziert, uebernommen):
+# FORM (wie in der Anfrage skizziert, uebernommen):
 #   extensions.d/rust-oekosystem.yaml
 #     extensions:
 #       .rst:  { lang: rst,       icon: 📖 }
@@ -269,7 +269,7 @@ def serve_index():
     return send_from_directory(os.path.dirname(os.path.abspath(__file__)), 'index.html')
 
 
-# App-Icons + Webmanifest (SANDY, PR #2). send_from_directory verhindert
+# App-Icons + Webmanifest (PR #2). send_from_directory verhindert
 # Pfad-Ausbrueche (../) selbst und antwortet dann mit 404.
 @app.route('/icons/<path:name>')
 def serve_icons(name):
@@ -312,7 +312,7 @@ def get_config():
         'allowed_paths': CONFIG.get('allowed_paths', []),
         'features': CONFIG.get('features', {}),
         'favorite_paths': CONFIG.get('favorite_paths', []),
-        # Stefan/MICK 19.08.: sichtbar machen, was aus extensions.d/ kam.
+        # Maintainer-Wunsch 19.08.: sichtbar machen, was aus extensions.d/ kam.
         # Ohne das muesste man Logs lesen, um zu erfahren, ob eine ergaenzte
         # Endung angekommen ist — und Logs liest niemand, wenn etwas
         # scheinbar funktioniert.
